@@ -41,7 +41,7 @@ export function searchUrl(platform: PlatformId, keyword: string): string {
   }
 }
 
-/** 只放行 http(s) 外链；远端热榜 URL 可能含 javascript:/file: 等危险协议 */
+/** 只放行 http(s) 外链 */
 export function safeExternalUrl(url: string): string {
   try {
     const u = new URL(String(url || ''));

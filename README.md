@@ -19,9 +19,8 @@
 - **平台热榜**：六个平台实时热榜，TOP3 领奖台 + 列表，点击直接跳转原平台。
 - **按平台跳转**：热梗按所属平台跳到对应搜索 / 话题页，热榜跳原文链接。
 - **数据自动更新**：`scripts/collect.mjs` 直接抓各平台公开接口，GitHub Actions 每 2 小时跑一次并提交；客户端启动时拉取最新数据，离线时回退内置快照。
-- **给作者点 Star**：补完一轮课后弹一次贴纸风求 Star 弹窗，点按钮才跳转 GitHub；选「下次一定」后 14 天内不再打扰，点过 Star 就永远不弹。
 - **一键更新**：设置页检查 GitHub Releases 最新版本；PC 端自动下载安装包并启动安装器，安卓端下载 APK 并拉起系统安装器；网页版直接刷新页面即可。
-- **网页版精简模式**：只保留补课、热梗库、热榜，隐藏「我的」、收藏、刷新热榜、一键更新，并在侧栏引导下载客户端——避免网页版分流正式用户。
+- **网页版精简模式**：只保留补课、热梗库、热榜，隐藏「我的」、收藏、刷新热榜、一键更新，侧栏放下载客户端的入口。
 
 ## 目录结构
 
@@ -31,7 +30,7 @@
 │  ├─ web/                 React 19 + Vite 8 + TypeScript，三端共用界面与逻辑
 │  │  ├─ src/config/app.ts 作者名、GitHub 仓库、数据源地址
 │  │  ├─ src/data/snapshot.json  打包进应用的数据快照（构建前由 latest.json 同步生成）
-│  │  └─ public/data/latest.json 唯一权威数据文件（运行时拉取 / 热更新 / git 追踪）
+│  │  └─ public/data/latest.json 数据主文件（运行时拉取 / 热更新 / git 追踪）
 │  ├─ desktop/             Electron 45 + electron-builder（Windows / macOS / Linux）
 │  └─ android/             Capacitor 9 安卓工程（Gradle，CI 构建 APK）
 ├─ data/memes.json         人工校对的热梗库（84 条）
@@ -101,7 +100,7 @@ npm run test:web           # 用本机 Chrome 跑网页版完整流程截图（�
 1. 新建仓库并推送本仓库代码（默认分支 `main`）。
 2. **开启 Actions 写入权限**：`Settings → Actions → General → Workflow permissions` 选 `Read and write permissions`（定时采集和发布 Release 需要写权限）。
 3. **开启网页版部署**：`Settings → Pages → Build and deployment → Source` 选 `GitHub Actions`。之后每次推送到 `main`，`Deploy Web` 会自动构建并部署，地址形如 `https://<用户名>.github.io/<仓库名>/`。
-4. **配置安卓正式签名（发版必需）**：见下一节。证书文件被 `.gitignore` 忽略、不会随仓库分发，需要你自己生成一次并填进 Secrets；未配置时安卓 Release 会直接中止，不会用 debug 或临时签名糊弄过去。
+4. **配置安卓正式签名（发版必需）**：见下一节。证书被 `.gitignore` 忽略，不进仓库，你自己生成一次填进 Secrets；没配的话安卓 Release 直接失败。
 5. **（可选）配置 Variables**：见上一节。
 
 ## 发版与一键更新
@@ -130,7 +129,7 @@ git push origin main --tags
 
 > 安卓升级安装要求新旧 APK 使用**同一份签名**且 `versionCode` 递增。所以正式发版请在仓库 Secrets 里配置固定签名（证书为 PKCS12 格式，别名 `bulang`）：
 >
-> 证书属于私有凭据，**不会随仓库分发**：`android-signing/` 及 `*.p12` 已被 `.gitignore` 忽略。创建者本机生成的 `bulang-release.p12`、`bulang-release.p12.b64`、`CREDENTIALS.txt` 仅在那台机器上存在；克隆本仓库后请按下方命令自行生成一份并长期固定使用，再把对应值填进 Secrets：
+> 证书是私有凭据，不进仓库：`android-signing/` 和 `*.p12` 都被 `.gitignore` 忽略。本机生成的 `bulang-release.p12`、`bulang-release.p12.b64`、`CREDENTIALS.txt` 只在本机；克隆后按下面命令自己生成一份并留好，把值填进 Secrets：
 >
 > | Secret | 说明 |
 > | --- | --- |
@@ -147,13 +146,14 @@ git push origin main --tags
 > base64 -w 0 bulang-release.p12 > bulang-release.p12.b64   # macOS 用 base64 -i
 > ```
 >
-> **务必离线备份证书和密码**：证书丢失后新 APK 签名不同，已安装用户无法覆盖升级。未配置上述 Secrets 时，`release.yml` 与 `build.gradle` 会直接中止 release 构建（不回退 debug 签名、不自动生成临时证书），从机制上杜绝签名漂移。
+> **证书和密码记得离线备份**：丢了就得换签名，老用户装不上新包。没配上面几个 Secrets 时，`release.yml` 和 `build.gradle` 会直接让 release 构建失败，不会退回 debug 签名或临时证书。
 
 ## 数据说明
 
 - `data/memes.json`：人工整理校对的热梗库，字段 `id / title / aliases / date / precision(day|month) / heat / category / platforms / summary / what / origin / example / source`。修改后运行 `npm run collect:offline` 重新生成快照（保留已有热榜数据）。
-- `scripts/collect.mjs`：抓取六个平台公开热榜接口——微博、抖音、B 站热门、今日头条、百度贴吧、百度热搜。小红书没有稳定公开热榜接口，只作为热梗的平台标签。离线模式（`--offline`）与全部抓取失败时都会沿用上一次 `latest.json` 里的热榜，不会把线上数据清空。
-- 客户端优先使用 `latest.json` 与本地缓存里 `generatedAt` 较新的那份，离线自动回退内置 `snapshot.json`。PC / 安卓拉取云端数据时会并发请求 jsDelivr、GitHub Pages、raw.githubusercontent 三个源，谁先成功用谁（国内网络下 raw 经常不通，多源兜底）。
+- `scripts/collect.mjs`：抓六个平台的热榜（微博、抖音、B 站、头条、贴吧、百度）。小红书没有公开热榜接口，只当热梗的平台标签用。`--offline` 或抓取全失败时沿用上次 `latest.json` 的热榜，不会清空。
+- 客户端比较 `latest.json` 和本地缓存的 `generatedAt`，用较新的那份，断网时用内置 `snapshot.json`。PC / 安卓拉数据会同时请求 jsDelivr、GitHub Pages、raw 三个源，谁先到用谁。
+- 检查更新和下载安装包也走了国内镜像：官方源连不上时，检查更新改走 `gh-proxy.com`，下载改用 `ghproxy.net` / `gh-proxy.com`。
 
 ## 其他
 

@@ -47,14 +47,14 @@ function check(name, ok, extra = '') {
   }
 }
 
-// 某些终端（如 WorkBuddy 自带环境）会带 ELECTRON_RUN_AS_NODE=1，会让 Electron 退化成纯 Node 启动而崩溃
+// 有些终端带 ELECTRON_RUN_AS_NODE=1，会让 Electron 当纯 Node 启起来然后崩
 const launchEnv = { ...process.env };
 delete launchEnv.ELECTRON_RUN_AS_NODE;
 
 const app = await electron.launch({
   executablePath: exe,
-  // 用临时 userData 目录，保证每次都是「首次启动」状态
-  // 无 GPU 的沙箱 / 远程环境里 GPU 进程会崩溃，用进程内 GPU 兜底；正常桌面环境不需要这些参数
+  // 用临时 userData 目录，每次都当首次启动
+  // 无 GPU 的沙箱里加这几个参数，正常桌面不用
   args: [...appArg, `--user-data-dir=${path.join(os.tmpdir(), `bulang-desktop-test-${Date.now()}`)}`, '--disable-gpu', '--in-process-gpu', '--no-sandbox'],
   env: launchEnv,
   timeout: 60000,
@@ -62,7 +62,7 @@ const app = await electron.launch({
 
 const page = await app.firstWindow();
 page.on('console', (m) => {
-  // 仓库还没建 / 云端数据源连不上时，Chromium 会把网络请求失败记成 console error，这类不算脚本报错
+  // 网络请求失败会被 Chromium 记成 console error，不算脚本报错
   if (m.type() === 'error' && !/Failed to load resource|ERR_CONNECTION|ERR_NAME_NOT_RESOLVED|ERR_TIMED_OUT/.test(m.text())) {
     errors.push(m.text());
   }
@@ -115,11 +115,12 @@ const sensitivePath =
     ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe')
     : '/bin/sh';
 const ipc = await page.evaluate(
-  async ({ sensitivePath }) => {
+  async ({ sensitivePath, repoOwner, repoName, version }) => {
     const out = {};
     out.badUrl = await window.bulang.openExternal(`file://${sensitivePath}`);
     out.badDownload = await window.bulang.downloadUpdate('ftp://example.com/x.exe', 'x.exe');
     out.badHost = await window.bulang.downloadUpdate('https://example.com/x.exe', 'x.exe');
+    out.badMirror = await window.bulang.downloadUpdate('https://ghproxy.net/https://example.com/x.exe', 'x.exe');
     out.badExt = await window.bulang.downloadUpdate('https://github.com/foo/bar/releases/download/v1/x.txt', 'x.txt');
     out.badInstall = await window.bulang.installUpdate(sensitivePath);
     out.placeholder = await window.bulang.checkUpdate('your-github-name', 'bulang');
@@ -131,7 +132,10 @@ const ipc = await page.evaluate(
   { sensitivePath },
 );
 check('拒绝非 http(s) 外链', ipc.badUrl.ok === false);
-check('拒绝非 GitHub 官方域名下载', ipc.badDownload.ok === false && ipc.badHost.ok === false);
+check(
+  '拒绝非 GitHub 官方域名下载',
+  ipc.badDownload.ok === false && ipc.badHost.ok === false && ipc.badMirror.ok === false,
+);
 check('拒绝非安装包后缀', ipc.badExt.ok === false && /格式/.test(ipc.badExt.error || ''), ipc.badExt.error);
 check('拒绝临时目录外的安装路径', ipc.badInstall.ok === false && /不合法/.test(ipc.badInstall.error || ''), ipc.badInstall.error);
 check('占位仓库返回未配置', ipc.placeholder.ok === false && ipc.placeholder.configured === false, ipc.placeholder.error?.slice(0, 40));
@@ -142,6 +146,28 @@ check(
   ipc.real.ok === true && ipc.real.release && /^\d/.test(ipc.real.release.version) && ipc.real.release.assets.length > 0,
   ipc.real.ok ? `latest=${ipc.real.release.tagName} assets=${ipc.real.release.assets.length}` : ipc.real.error,
 );
+// 真实下载校验：取线上已发布 Release 的最小资产，不依赖当前待发版本号；慢网超时则 SKIP
+const dlPromise = page.evaluate(async ({ owner, repo }) => {
+  const rel = await window.bulang.checkUpdate(owner, repo);
+  if (!rel.ok) return { ok: false, error: rel.error };
+  const assets = rel.release.assets || [];
+  const apk = assets.find((a) => /\.apk$/i.test(a.name)) || assets[0];
+  if (!apk) return { ok: false, error: '线上没有可下载的资产' };
+  return window.bulang.downloadUpdate(apk.url, `bulang-download-check-${Date.now()}.zip`);
+}, { owner: OWNER, repo: REPO });
+const dlResult = await Promise.race([
+  dlPromise.catch((e) => ({ ok: false, error: String(e) })),
+  new Promise((resolve) => setTimeout(() => resolve({ skipped: true }), 30000)),
+]);
+if (dlResult.skipped) {
+  log('SKIP  真实下载安装包 — 出口网速较慢，超过 30s 未下完，跳过');
+} else if (dlResult.ok && dlResult.filePath) {
+  const stat = await fs.stat(dlResult.filePath).catch(() => null);
+  check('真实下载安装包（官方源 + 镜像回退）成功', Boolean(stat && stat.size > 1024 * 1024), `${((stat?.size || 0) / 1024 / 1024).toFixed(2)} MB`);
+  await fs.rm(dlResult.filePath, { force: true }).catch(() => {});
+} else {
+  check('真实下载安装包（官方源 + 镜像回退）成功', false, dlResult.error);
+}
 
 // 5. 「我的」→ 检查更新 未配置提示
 await page.locator('.nav-item').filter({ hasText: '我的' }).first().evaluate((el) => el.click());
@@ -156,7 +182,7 @@ check(
 check('「我的」显示客户端类型', /PC 客户端/.test(meText));
 await page.screenshot({ path: path.join(SHOTS, 'desktop-03-me.png'), fullPage: true });
 
-// 仓库已发布 Release 时，点「检查更新」应显示已是最新版本（若 API 限流则退化为可重试的中文提示）
+// 点「检查更新」：已是最新版，或 API 限流时给中文提示
 const checkBtn = page.locator('.update-panel button').filter({ hasText: '检查更新' }).first();
 await checkBtn.click();
 await page.waitForSelector('.update-ok, .update-error, .update-found', { timeout: 15000 });

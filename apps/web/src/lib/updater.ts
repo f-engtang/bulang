@@ -33,7 +33,7 @@ function isPrerelease(v: string): boolean {
   return /[+\-]/.test(String(v || '').trim().replace(/^v/i, ''));
 }
 
-/** 简易 semver 比较：a>b 返回 1，a<b 返回 -1，相等返回 0；核心版本相同时正式版高于预发布版 */
+/** 版本比较：大返回 1，小返回 -1，相等返回 0；同版本正式版高于预发布 */
 export function compareVersions(a: string, b: string): number {
   const pa = normalizeVersion(a);
   const pb = normalizeVersion(b);
@@ -73,6 +73,18 @@ function normalizeRelease(raw: Record<string, unknown>): ReleaseInfo {
   };
 }
 
+const API_MIRRORS = ['https://gh-proxy.com'];
+const DOWNLOAD_MIRRORS = ['https://ghproxy.net', 'https://gh-proxy.com'];
+
+function apiCandidates(owner: string, repo: string): string[] {
+  const origin = `https://api.github.com/repos/${owner}/${repo}/releases/latest`;
+  return [origin, ...API_MIRRORS.map((m) => `${m}/${origin}`)];
+}
+
+function downloadCandidates(url: string): string[] {
+  return [url, ...DOWNLOAD_MIRRORS.map((m) => `${m}/${url}`)];
+}
+
 /** 检查 GitHub Releases 最新版本。PC 端走主进程请求，避开渲染进程 CORS 限制 */
 export async function checkForUpdate(): Promise<UpdateCheckResult> {
   const currentVersion = APP_VERSION;
@@ -102,38 +114,47 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
     return { configured: false, currentVersion, error: REPO_PLACEHOLDER_HINT };
   }
 
-  try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json' },
-      cache: 'no-store',
-    });
-    if (res.status === 404) {
+  let lastError: unknown;
+  for (const url of apiCandidates(GITHUB_OWNER, GITHUB_REPO)) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+      });
+      if (res.status === 404) {
+        return {
+          configured: true,
+          currentVersion,
+          error: '仓库里还没有 Release。先在 GitHub 创建一个以 v 开头的标签（例如 v1.0.0）触发自动构建。',
+        };
+      }
+      if (res.status === 403) {
+        return { configured: true, currentVersion, error: 'GitHub API 请求过于频繁，请稍后再试。' };
+      }
+      if (!res.ok) {
+        lastError = new Error(`HTTP ${res.status}`);
+        continue;
+      }
+      const latest = normalizeRelease((await res.json()) as Record<string, unknown>);
+      if (!latest.tagName) {
+        lastError = new Error('返回内容不是 Release 数据');
+        continue;
+      }
       return {
         configured: true,
         currentVersion,
-        error: '仓库里还没有 Release。先在 GitHub 创建一个以 v 开头的标签（例如 v1.0.0）触发自动构建。',
+        latest,
+        hasUpdate: compareVersions(latest.version, currentVersion) > 0,
       };
+    } catch (e) {
+      lastError = e;
     }
-    if (res.status === 403) {
-      return { configured: true, currentVersion, error: 'GitHub API 请求过于频繁，请稍后再试。' };
-    }
-    if (!res.ok) {
-      return { configured: true, currentVersion, error: `检查更新失败（HTTP ${res.status}）` };
-    }
-    const latest = normalizeRelease((await res.json()) as Record<string, unknown>);
-    return {
-      configured: true,
-      currentVersion,
-      latest,
-      hasUpdate: compareVersions(latest.version, currentVersion) > 0,
-    };
-  } catch (e) {
-    return {
-      configured: true,
-      currentVersion,
-      error: `网络异常，检查更新失败：${e instanceof Error ? e.message : String(e)}`,
-    };
   }
+  return {
+    configured: true,
+    currentVersion,
+    error: `网络异常，检查更新失败：${lastError instanceof Error ? lastError.message : String(lastError)}`,
+  };
 }
 
 /** 按当前平台挑安装包 */
@@ -162,14 +183,28 @@ export async function installAndroidApk(asset: ReleaseAsset): Promise<{ ok: bool
   try {
     const { Filesystem, Directory } = await import('@capacitor/filesystem');
     const { FileOpener } = await import('@capacitor-community/file-opener');
-    const fileName = `bulang-update-${Date.now()}.apk`;
-    const result = await Filesystem.downloadFile({
-      url: asset.url,
-      path: fileName,
-      directory: Directory.Cache,
-    });
-    const filePath = result.path;
-    if (!filePath) return { ok: false, error: '安装包下载失败' };
+    const stamp = Date.now();
+    const candidates = downloadCandidates(asset.url);
+    let filePath = '';
+    let lastError: unknown;
+    for (let i = 0; i < candidates.length; i++) {
+      const url = candidates[i];
+      try {
+        const result = await Filesystem.downloadFile({
+          url,
+          path: `bulang-update-${stamp}-${i}.apk`,
+          directory: Directory.Cache,
+        });
+        if (result.path) {
+          filePath = result.path;
+          break;
+        }
+        lastError = new Error('未返回文件路径');
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (!filePath) throw lastError || new Error('安装包下载失败');
     await FileOpener.open({
       filePath,
       contentType: 'application/vnd.android.package-archive',

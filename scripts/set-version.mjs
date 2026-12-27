@@ -1,13 +1,5 @@
 #!/usr/bin/env node
-/**
- * 同步三端版本号（发版前运行一次，或由 CI 在打 tag 时自动运行）
- * 用法：node scripts/set-version.mjs 1.2.0
- * 会更新：
- *   - 根 package.json / package-lock.json
- *   - apps/web/package.json / package-lock.json（构建时注入 __APP_VERSION__）
- *   - apps/desktop/package.json / package-lock.json（electron-builder 用它生成安装包版本）
- *   - apps/android/app/build.gradle（versionName / versionCode，若已生成）
- */
+/** 同步三端版本号。用法：node scripts/set-version.mjs 1.2.0 */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +29,7 @@ bumpJson('package.json');
 bumpJson('apps/web/package.json');
 bumpJson('apps/desktop/package.json');
 
-/** 同步 lock 文件顶层与根包的 version，避免 npm ci 时 package.json 与 lock 不一致 */
+/** 同步 lock 文件里的 version，和 package.json 保持一致 */
 function bumpLock(rel) {
   const file = path.join(root, rel);
   if (!fs.existsSync(file)) return;

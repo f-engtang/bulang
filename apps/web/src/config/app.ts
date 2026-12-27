@@ -24,7 +24,7 @@ export const DATA_REMOTE_URL = `https://raw.githubusercontent.com/${GITHUB_OWNER
 export const isRepoConfigured = () =>
   Boolean(GITHUB_OWNER && GITHUB_REPO && !GITHUB_OWNER.includes('your-github-name'));
 
-/** PC / 安卓拉取云端数据时的多个候选源，谁先成功用谁（国内网络下 raw.githubusercontent 经常不通） */
+/** PC / 安卓拉云端数据的候选源，逐个试（国内 raw 常连不上） */
 export const DATA_REMOTE_URLS = isRepoConfigured()
   ? [
       `https://cdn.jsdelivr.net/gh/${GITHUB_OWNER}/${GITHUB_REPO}@main/apps/web/public/data/latest.json`,

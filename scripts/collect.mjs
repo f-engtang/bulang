@@ -1,12 +1,8 @@
 #!/usr/bin/env node
 /**
- * 补浪数据采集器
- * 1. 抓取 6 个平台的实时热榜（官方公开接口，无需密钥）
- * 2. 合并人工校对的 2026 热梗库 data/memes.json
- * 3. 写出 apps/web/src/data/snapshot.json（打包进应用）与 apps/web/public/data/latest.json（热更新数据）
- *
+ * 抓 6 个平台的热榜，合并 data/memes.json，写出 latest.json。
  * 用法：node scripts/collect.mjs [--offline]
- *   --offline 仅重新打包种子数据，不请求网络
+ *   --offline 不联网，沿用已有热榜
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -237,7 +233,7 @@ async function main() {
     topics = live.topics;
     meta = live.meta;
 
-    // 若线上抓取全部失败，保留上一次的 topics，避免把空热榜写进应用
+    // 全抓失败就沿用上次热榜，别写空进去
     if (topics.length === 0) {
       try {
         const prev = JSON.parse(await fs.readFile(outLatest, 'utf8'));
@@ -265,8 +261,7 @@ async function main() {
     },
   };
 
-  // 只写一份权威数据文件 latest.json；打包进应用的 src/data/snapshot.json 由构建前脚本同步生成，
-  // 避免定时提交把两份 160KB 内容重复写进 git 历史（约占双倍体积）。
+  // 只写 latest.json 一份；打包用的 snapshot.json 由构建前脚本同步
   const json = JSON.stringify(payload, null, 2) + '\n';
   await fs.mkdir(path.dirname(outLatest), { recursive: true });
   await fs.writeFile(outLatest, json, 'utf8');

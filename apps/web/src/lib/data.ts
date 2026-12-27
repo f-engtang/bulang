@@ -25,11 +25,7 @@ async function fetchWithTimeout(url: string, ms = 12000): Promise<Response> {
   }
 }
 
-/**
- * 拉取最新数据：
- * - 网页端：同源 data/latest.json（随站点部署，由采集脚本 / Actions 更新）
- * - PC / 安卓：同时请求 jsDelivr / GitHub Pages / raw 三个源，谁先成功用谁（配置仓库后可用）
- */
+/** 网页端读同源 latest.json；PC / 安卓同时试 jsDelivr、Pages、raw 三源 */
 export async function fetchLatestData(): Promise<Snapshot> {
   if (isWeb()) {
     const url = new URL(`data/latest.json?t=${Date.now()}`, document.baseURI).href;

@@ -19,7 +19,7 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
   },
   plugins: {
-    // 状态栏 / 手势条：浅色背景配深色图标；内边距交给 CSS env(safe-area-inset-*) 处理
+    // 状态栏浅色底配深色图标，留白交给 CSS env(safe-area-inset-*)
     SystemBars: {
       style: 'LIGHT',
       insetsHandling: 'native',

@@ -35,7 +35,7 @@ export function Onboarding({ snapshot, onDone }: OnboardingProps) {
 
   const preview = useMemo(() => {
     const memes = snapshot.memes.filter((m) => isMemeAfter(m, baseline, now)).length;
-    // 与一键补课口径一致：热榜每平台只取 TOP4，不承诺刷完全部热榜
+    // 热榜每平台只取 TOP4，和补课一致
     const topics = countTopicSteps(getMissedTopics(snapshot, baseline));
     return { memes, topics };
   }, [snapshot, baseline, now]);

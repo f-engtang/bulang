@@ -128,7 +128,7 @@ export default function App() {
     setRefreshing(true);
     try {
       const d = await fetchLatestData();
-      // 三个候选源存在 CDN 缓存延迟，先返回的可能更旧；只在确实更新时才替换，避免把新数据覆盖回旧快照
+      // CDN 有缓存延迟，先返回的可能更旧，只在新数据时替换
       setSnapshot((prev) => (new Date(d.generatedAt) > new Date(prev.generatedAt) ? d : prev));
       const newer = new Date(d.generatedAt) > new Date(snapshot.generatedAt);
       showToast(newer ? `已更新到 ${d.edition} 数据：${d.memes.length} 个梗、${d.topics.length} 条热榜` : '已经是最新数据');

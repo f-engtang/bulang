@@ -48,7 +48,7 @@ const hasAndroid = await fs
 
 if (hasAndroid) {
   const logoSvg = await fs.readFile(svgPath, 'utf8');
-  // 去掉荧光绿底板，只保留墨线波浪 + 珊瑚橙圆点，用作自适应图标前景（底色由 ic_launcher_background 提供）
+  // 去掉荧光绿底板，只留墨线波浪和珊瑚橙圆点做图标前景
   const foregroundSvg = logoSvg.replace(/<rect[^>]*\/>/, '');
   // 圆形图标：圆形底板 + 完整内容
   const roundSvg = logoSvg.replace(
