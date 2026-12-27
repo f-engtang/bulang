@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+/**
+ * 桌面端（Electron）自测：
+ *   1. 启动 Electron 应用，确认窗口加载、preload 桥接可用、版本号正确；
+ *   2. 走一遍首次引导 + 补课首页，截图；
+ *   3. 校验主进程 IPC：外链校验、更新检查（占位仓库 / 真实公共仓库）、下载与安装路径校验；
+ *   4. 校验「我的 → 检查更新」未配置仓库时的提示。
+ * 用法：node scripts/test-desktop.mjs [electron 可执行文件]
+ */
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron as electron } from 'playwright-core';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DESKTOP = path.join(ROOT, 'apps/desktop');
+const SHOTS = path.join(ROOT, 'shots');
+await fs.mkdir(SHOTS, { recursive: true });
+
+const defaultExe =
+  process.platform === 'win32'
+    ? path.join(DESKTOP, 'node_modules/electron/dist/electron.exe')
+    : process.platform === 'darwin'
+      ? path.join(DESKTOP, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
+      : path.join(DESKTOP, 'node_modules/electron/dist/electron');
+const exe = process.argv[2] || defaultExe;
+// 传打包后的 补浪.exe 时不需要再给应用目录参数
+const packaged = !/^electron(\.exe)?$/i.test(path.basename(exe));
+const appArg = packaged ? [] : [DESKTOP];
+
+const log = (...a) => console.log(...a);
+const errors = [];
+let failed = 0;
+function check(name, ok, extra = '') {
+  if (ok) log(`PASS  ${name}${extra ? ' — ' + extra : ''}`);
+  else {
+    failed++;
+    log(`FAIL  ${name}${extra ? ' — ' + extra : ''}`);
+  }
+}
+
+// 某些终端（如 WorkBuddy 自带环境）会带 ELECTRON_RUN_AS_NODE=1，会让 Electron 退化成纯 Node 启动而崩溃
+const launchEnv = { ...process.env };
+delete launchEnv.ELECTRON_RUN_AS_NODE;
+
+const app = await electron.launch({
+  executablePath: exe,
+  // 用临时 userData 目录，保证每次都是「首次启动」状态
+  // 无 GPU 的沙箱 / 远程环境里 GPU 进程会崩溃，用进程内 GPU 兜底；正常桌面环境不需要这些参数
+  args: [...appArg, `--user-data-dir=${path.join(os.tmpdir(), `bulang-desktop-test-${Date.now()}`)}`, '--disable-gpu', '--in-process-gpu', '--no-sandbox'],
+  env: launchEnv,
+  timeout: 60000,
+});
+
+const page = await app.firstWindow();
+page.on('console', (m) => {
+  // 仓库还没建 / 云端数据源连不上时，Chromium 会把网络请求失败记成 console error，这类不算脚本报错
+  if (m.type() === 'error' && !/Failed to load resource|ERR_CONNECTION|ERR_NAME_NOT_RESOLVED|ERR_TIMED_OUT/.test(m.text())) {
+    errors.push(m.text());
+  }
+});
+page.on('pageerror', (e) => errors.push(String(e)));
+
+await page.waitForLoadState('domcontentloaded');
+await page.waitForSelector('.onboarding, .sidebar', { timeout: 20000 });
+
+// 1. preload 桥接
+const bridge = await page.evaluate(() => ({
+  isDesktop: window.bulang?.isDesktop,
+  platform: window.bulang?.platform,
+  hasCheck: typeof window.bulang?.checkUpdate === 'function',
+  hasDownload: typeof window.bulang?.downloadUpdate === 'function',
+  hasInstall: typeof window.bulang?.installUpdate === 'function',
+  hasOpen: typeof window.bulang?.openExternal === 'function',
+}));
+check('preload 桥接可用', bridge.isDesktop === true && bridge.hasCheck && bridge.hasDownload && bridge.hasInstall && bridge.hasOpen, JSON.stringify(bridge));
+check('平台识别为 win32', bridge.platform === 'win32', bridge.platform);
+
+// 2. 首次引导
+const onboarding = await page.locator('.onboarding').count();
+check('首次启动显示引导', onboarding === 1);
+await page.screenshot({ path: path.join(SHOTS, 'desktop-01-onboarding.png') });
+const startBtn = page.locator('.onboarding button.btn--primary, .onboarding button').filter({ hasText: /开始补课|进入|一键补课|好了/ }).first();
+if (await startBtn.count()) {
+  await startBtn.click();
+  await page.waitForTimeout(900);
+  // 「开始补课」会直接进入全屏补课模式，截一张图后按 Esc 退出
+  if (await page.locator('.catchup').count()) {
+    await page.screenshot({ path: path.join(SHOTS, 'desktop-01b-catchup.png') });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.catchup', { state: 'detached', timeout: 10000 });
+  }
+}
+const sidebar = await page.locator('.sidebar').count();
+check('进入主界面', sidebar >= 1);
+await page.screenshot({ path: path.join(SHOTS, 'desktop-02-digest.png') });
+
+// 3. 顶栏与侧栏信息
+const topClient = (await page.locator('.topbar__client').innerText()).trim();
+check('顶栏显示 PC 客户端标识', topClient === 'PC 客户端', topClient);
+const sideText = (await page.locator('.sidebar').innerText()).replace(/\s+/g, ' ');
+check('侧栏显示版本号与作者', /v1\.0\.0/.test(sideText) && /FENGTANG/.test(sideText), sideText.slice(-40));
+
+// 4. IPC 校验
+const ipc = await page.evaluate(async () => {
+  const out = {};
+  out.badUrl = await window.bulang.openExternal('file:///C:/Windows/System32/cmd.exe');
+  out.badDownload = await window.bulang.downloadUpdate('ftp://example.com/x.exe', 'x.exe');
+  out.badExt = await window.bulang.downloadUpdate('https://example.com/x.txt', 'x.txt');
+  out.badInstall = await window.bulang.installUpdate('C:/Windows/System32/cmd.exe');
+  out.placeholder = await window.bulang.checkUpdate('your-github-name', 'bulang');
+  out.badOwner = await window.bulang.checkUpdate('../etc', 'x');
+  out.missing = await window.bulang.checkUpdate('bulang-no-such-owner-xyz', 'no-such-repo-xyz');
+  out.real = await window.bulang.checkUpdate('electron', 'electron');
+  return out;
+});
+check('拒绝非 http(s) 外链', ipc.badUrl.ok === false);
+check('拒绝非 http 下载链接', ipc.badDownload.ok === false);
+check('拒绝非安装包后缀', ipc.badExt.ok === false && /格式/.test(ipc.badExt.error || ''), ipc.badExt.error);
+check('拒绝临时目录外的安装路径', ipc.badInstall.ok === false && /不合法/.test(ipc.badInstall.error || ''), ipc.badInstall.error);
+check('占位仓库返回未配置', ipc.placeholder.ok === false && ipc.placeholder.configured === false, ipc.placeholder.error?.slice(0, 40));
+check('非法仓库名被拦截', ipc.badOwner.ok === false, ipc.badOwner.error);
+check('不存在的仓库返回中文提示', ipc.missing.ok === false && /Release|404|失败/.test(ipc.missing.error || ''), ipc.missing.error);
+check(
+  '真实 GitHub 仓库检查更新成功',
+  ipc.real.ok === true && ipc.real.release && /^\d/.test(ipc.real.release.version) && ipc.real.release.assets.length > 0,
+  ipc.real.ok ? `latest=${ipc.real.release.tagName} assets=${ipc.real.release.assets.length}` : ipc.real.error,
+);
+
+// 5. 「我的」→ 检查更新 未配置提示
+await page.locator('.nav-item').filter({ hasText: '我的' }).first().evaluate((el) => el.click());
+await page.waitForSelector('.view--me', { timeout: 10000 });
+const meText = (await page.locator('.view--me').innerText()).replace(/\s+/g, ' ');
+check('「我的」显示版本号 v1.0.0', /v1\.0\.0/.test(meText));
+check('「我的」显示作者与 GitHub 地址', /作者/.test(meText) && /github\.com/.test(meText));
+check('「我的」显示客户端类型', /PC 客户端/.test(meText));
+await page.screenshot({ path: path.join(SHOTS, 'desktop-03-me.png'), fullPage: true });
+
+const checkBtn = page.locator('.update-panel button').filter({ hasText: '检查更新' }).first();
+await checkBtn.click();
+await page.waitForSelector('.update-error', { timeout: 10000 });
+const errText = (await page.locator('.update-error').innerText()).replace(/\s+/g, ' ');
+check('未配置仓库 / 无 Release 时给出中文提示', /还没有配置 GitHub 仓库|还没有 Release/.test(errText), errText.slice(0, 80));
+await page.screenshot({ path: path.join(SHOTS, 'desktop-04-update-unconfigured.png') });
+
+check('控制台无报错', errors.length === 0, errors.slice(0, 3).join(' | '));
+
+await app.close();
+log(failed === 0 ? '\n桌面端自测全部通过' : `\n桌面端自测有 ${failed} 项失败`);
+process.exit(failed === 0 ? 0 : 1);

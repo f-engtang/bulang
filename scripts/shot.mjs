@@ -1,0 +1,126 @@
+import { chromium } from 'playwright-core';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const OUT = path.resolve('shots');
+await fs.mkdir(OUT, { recursive: true });
+const URL = process.env.URL || 'http://localhost:4173/';
+const executablePath = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+
+const browser = await chromium.launch({ executablePath, headless: true });
+const errors = [];
+
+async function newPage(viewport) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: 'zh-CN' });
+  const page = await ctx.newPage();
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`[console] ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`[pageerror] ${err.message}`));
+  return { ctx, page };
+}
+
+// ---------- 桌面端 ----------
+{
+  const { ctx, page } = await newPage({ width: 1440, height: 960 });
+  await page.goto(URL, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: path.join(OUT, '01-onboarding-desktop.png') });
+
+  // 选一周前 -> 开始补课（直接进补课模式）
+  await page.getByRole('button', { name: /开始补课/ }).click();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: path.join(OUT, '02-catchup-meme.png') });
+  const catchupText = await page.locator('.catchup__stepno').innerText();
+  console.log('CATCHUP STEP:', catchupText.replace(/\n/g, ' '));
+
+  // 下一个（热榜）
+  for (let i = 0; i < 11; i++) {
+    await page.getByRole('button', { name: /学会了，下一个/ }).click();
+    await page.waitForTimeout(80);
+  }
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT, '03-catchup-topic.png') });
+
+  // 一路点完
+  for (let i = 0; i < 40; i++) {
+    const btn = page.getByRole('button', { name: /学会了，下一个|补完了，看报告/ });
+    if ((await btn.count()) === 0) break;
+    await btn.first().click();
+    await page.waitForTimeout(40);
+  }
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(OUT, '04-catchup-finish.png') });
+
+  await page.getByRole('button', { name: /收下报告/ }).click();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(OUT, '05-digest-empty.png'), fullPage: false });
+
+  // 重置本机记录 -> 重新走引导，选一个月前，看补课首页内容
+  await page.evaluate(() => localStorage.removeItem('bulang:state:v1'));
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: /一个月前/ }).click();
+  await page.getByRole('button', { name: /开始补课/ }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: '退出补课' }).click();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(OUT, '06-digest.png') });
+  await page.screenshot({ path: path.join(OUT, '06-digest-full.png'), fullPage: true });
+
+  // 展开第一张卡片
+  await page.locator('.meme-card').first().click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT, '07-digest-card-open.png') });
+
+  // 热梗库
+  await page.locator('.sidebar .nav-item', { hasText: '热梗库' }).click();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(OUT, '08-memes.png') });
+  await page.screenshot({ path: path.join(OUT, '08-memes-full.png'), fullPage: true });
+
+  // 筛选：抖音 + 搜索
+  await page.locator('.platform-chips .chip', { hasText: '抖音' }).click();
+  await page.waitForTimeout(300);
+  await page.locator('.search-box input').fill('奶蛙');
+  await page.waitForTimeout(300);
+  await page.locator('.search-box__clear').click();
+  await page.locator('.period-tab', { hasText: '今年' }).click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, '09-memes-filtered.png') });
+
+  // 平台热榜
+  await page.locator('.sidebar .nav-item', { hasText: '平台热榜' }).click();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(OUT, '10-hot.png') });
+  await page.screenshot({ path: path.join(OUT, '10-hot-full.png'), fullPage: true });
+  await page.locator('.hot-platform', { hasText: '哔哩哔哩' }).click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, '11-hot-bili.png') });
+
+  // 移动端检查
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(OUT, '12-mobile-hot.png'), fullPage: false });
+  await page.locator('.bottom-nav__item', { hasText: '补课' }).click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(OUT, '13-mobile-digest.png'), fullPage: false });
+  await page.screenshot({ path: path.join(OUT, '13-mobile-digest-full.png'), fullPage: true });
+  await page.locator('.bottom-nav__item', { hasText: '热梗库' }).click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(OUT, '14-mobile-memes.png'), fullPage: false });
+
+  await ctx.close();
+}
+
+// ---------- 移动端首次引导 ----------
+{
+  const { ctx, page } = await newPage({ width: 390, height: 844 });
+  await page.goto(URL, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: path.join(OUT, '15-mobile-onboarding.png') });
+  await ctx.close();
+}
+
+await browser.close();
+console.log('ERRORS:', errors.length ? errors.join('\n') : 'none');

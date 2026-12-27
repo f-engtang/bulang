@@ -1,0 +1,50 @@
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 构建产物
+apps/web/dist/
+apps/web/dev-dist/
+apps/desktop/web-dist/
+apps/desktop/release*/
+apps/desktop/out/
+apps/desktop/build/*.blockmap
+!apps/desktop/build/icon.png
+!apps/desktop/build/icon.ico
+
+# 安卓构建产物
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+apps/android/.idea/
+apps/android/capacitor-cordova-android-plugins/build/
+apps/android/app/src/main/assets/public/
+apps/android/app/src/main/assets/capacitor.config.json
+apps/android/app/src/main/assets/capacitor.plugins.json
+*.jks
+*.keystore
+*.p12
+*.pem
+!apps/android/debug.keystore.example
+
+# 安卓发版签名与凭据（绝不提交）
+android-signing/
+
+# 测试截图与日志
+shots/
+*.log
+/tmp/
+
+# 环境与系统文件
+.env
+.env.local
+.env.*.local
+.DS_Store
+Thumbs.db
+*.iml
+.vscode/*
+!.vscode/extensions.json
+
+# 工作区本地记忆（不随仓库发布）
+.workbuddy-ai/

@@ -1,0 +1,37 @@
+{
+  "name": "bulang",
+  "private": true,
+  "version": "1.0.0",
+  "description": "补浪 · 住校断网，回家一键补课。收集周/月/季/年网络热梗与各平台热榜，支持 PC / 网页 / 安卓三端。",
+  "author": "FENGTANG",
+  "license": "MIT",
+  "scripts": {
+    "dev": "npm --prefix apps/web run dev",
+    "build:web": "npm --prefix apps/web run build",
+    "preview": "npm --prefix apps/web run preview",
+    "collect": "node scripts/collect.mjs",
+    "collect:offline": "node scripts/collect.mjs --offline",
+    "icons": "node scripts/gen-icons.mjs",
+    "desktop:dev": "npm --prefix apps/desktop run dev",
+    "desktop:dist": "npm --prefix apps/desktop run dist",
+    "desktop:pack": "npm --prefix apps/desktop run pack",
+    "android:sync": "npm --prefix apps/web run build && npx cap sync android",
+    "android:open": "npx cap open android",
+    "release:version": "node scripts/set-version.mjs",
+    "test:desktop": "node scripts/test-desktop.mjs",
+    "test:web": "node scripts/shot.mjs"
+  },
+  "dependencies": {
+    "@capacitor-community/file-opener": "^8.0.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "playwright-core": "^1.66.1",
+    "png-to-ico": "^3.0.1",
+    "sharp": "^0.34.5",
+    "typescript": "^7.1.2"
+  }
+}

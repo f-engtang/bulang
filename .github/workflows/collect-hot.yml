@@ -1,0 +1,41 @@
+name: Collect Hot Lists
+
+# 每 2 小时抓一次各平台热榜（GitHub 定时任务可能延迟几分钟到几十分钟，属正常）
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect-hot
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: 抓取热榜并提交
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 抓取热榜
+        run: node scripts/collect.mjs
+
+      - name: 提交数据变更
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/web/public/data/latest.json apps/web/src/data/snapshot.json
+          if git diff --cached --quiet; then
+            echo "热榜没有变化，跳过提交"
+            exit 0
+          fi
+          git commit -m "chore(data): 更新实时热榜 $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

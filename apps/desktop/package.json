@@ -1,0 +1,76 @@
+{
+  "name": "bulang-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "补浪 PC 客户端：住校断网，回家一键补课。",
+  "author": "FENGTANG",
+  "license": "MIT",
+  "main": "main.cjs",
+  "scripts": {
+    "postinstall": "install-electron",
+    "start": "electron .",
+    "dev": "cross-env BULANG_DEV_URL=http://localhost:5173 electron .",
+    "copy:web": "node copy-web.mjs",
+    "pack": "node copy-web.mjs && electron-builder --win --dir",
+    "dist": "node copy-web.mjs && electron-builder --win"
+  },
+  "devDependencies": {
+    "cross-env": "^10.0.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.bulang.app",
+    "productName": "补浪",
+    "copyright": "Copyright © 2026 FENGTANG",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "web-dist/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Bulang-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "补浪",
+      "deleteAppDataOnUninstall": false,
+      "language": "2052",
+      "installerLanguages": [
+        "zh_CN"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.entertainment",
+      "artifactName": "Bulang-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility",
+      "artifactName": "Bulang-${version}.${ext}"
+    }
+  }
+}

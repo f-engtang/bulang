@@ -1,0 +1,239 @@
+name: Release
+
+# 推送 v1.2.3 这样的标签触发：自动打包 Windows / macOS / Linux 安装包 + 安卓 APK，并发布到 Releases
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VITE_AUTHOR: ${{ vars.VITE_AUTHOR || 'FENGTANG' }}
+  VITE_GITHUB_OWNER: ${{ vars.VITE_GITHUB_OWNER || github.repository_owner }}
+  VITE_GITHUB_REPO: ${{ vars.VITE_GITHUB_REPO || github.event.repository.name }}
+
+jobs:
+  prepare:
+    name: 解析版本号
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: v
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            V="$(node -p "require('./apps/web/package.json').version")"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          echo "本次发布版本：$V"
+
+  desktop:
+    name: 桌面端 · ${{ matrix.name }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            build: --win
+            artifact: desktop-windows
+            pattern: apps/desktop/release/*.exe
+          - name: macOS
+            os: macos-latest
+            build: --mac
+            artifact: desktop-macos
+            pattern: apps/desktop/release/*.dmg
+          - name: Linux
+            os: ubuntu-latest
+            build: --linux
+            artifact: desktop-linux
+            pattern: apps/desktop/release/*.AppImage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            apps/desktop/package-lock.json
+
+      - name: 安装依赖
+        shell: bash
+        run: |
+          npm ci --prefix apps/web
+          npm ci --prefix apps/desktop
+
+      - name: 同步版本号
+        shell: bash
+        run: node scripts/set-version.mjs "${{ needs.prepare.outputs.version }}"
+
+      - name: 构建网页产物
+        shell: bash
+        run: npm run build:web
+
+      - name: 打包安装包
+        shell: bash
+        working-directory: apps/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node copy-web.mjs
+          npx electron-builder ${{ matrix.build }} --publish never
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.pattern }}
+          if-no-files-found: error
+
+  android:
+    name: 安卓端 · APK
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          # Capacitor 9 CLI 要求 Node >= 24
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v4
+
+      - name: 安装依赖
+        run: |
+          npm ci
+          npm ci --prefix apps/web
+
+      - name: 同步版本号
+        run: node scripts/set-version.mjs "${{ needs.prepare.outputs.version }}"
+
+      - name: 构建网页产物
+        run: npm run build:web
+
+      - name: 同步 Capacitor 工程
+        run: npx cap sync android
+
+      # 优先用仓库 Secrets 里的正式签名（升级安装必须始终用同一份签名）；
+      # 没配 Secrets 时自动生成一份并缓存到 Actions Cache，方便先跑通流程。
+      - uses: actions/cache@v6
+        with:
+          path: android-signing/bulang-release.p12
+          key: bulang-android-keystore-v1
+
+      - name: 准备签名
+        id: keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "使用 Secrets 里的签名证书"
+            mkdir -p android-signing
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > android-signing/bulang-release.p12
+            PASS="$KEYSTORE_PASSWORD"
+            ALIAS="${KEY_ALIAS:-bulang}"
+            KEYPASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          else
+            echo "::warning::未配置 ANDROID_KEYSTORE_BASE64，使用自动生成的签名证书（已缓存）。正式发版建议在仓库 Secrets 里配置固定签名。"
+            mkdir -p android-signing
+            if [ ! -f android-signing/bulang-release.p12 ]; then
+              PASS="bulang-release"
+              ALIAS="bulang"
+              KEYPASS="bulang-release"
+              keytool -genkeypair -v \
+                -keystore android-signing/bulang-release.p12 \
+                -storepass "$PASS" -keypass "$KEYPASS" \
+                -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Bulang, OU=Bulang, O=Bulang, L=Unknown, ST=Unknown, C=CN"
+            else
+              echo "复用缓存的签名证书"
+              PASS="bulang-release"
+              ALIAS="bulang"
+              KEYPASS="bulang-release"
+            fi
+          fi
+          echo "storeFile=$GITHUB_WORKSPACE/android-signing/bulang-release.p12" >> "$GITHUB_OUTPUT"
+          echo "storePassword=$PASS" >> "$GITHUB_OUTPUT"
+          echo "keyAlias=$ALIAS" >> "$GITHUB_OUTPUT"
+          echo "keyPassword=$KEYPASS" >> "$GITHUB_OUTPUT"
+
+      - name: 构建 APK
+        working-directory: apps/android
+        env:
+          BULANG_KEYSTORE_FILE: ${{ steps.keystore.outputs.storeFile }}
+          BULANG_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.storePassword }}
+          BULANG_KEY_ALIAS: ${{ steps.keystore.outputs.keyAlias }}
+          BULANG_KEY_PASSWORD: ${{ steps.keystore.outputs.keyPassword }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: 收集 APK
+        shell: bash
+        run: |
+          mkdir -p dist-android
+          APK="$(find apps/android/app/build/outputs/apk/release -name '*.apk' | head -1)"
+          if [ -z "$APK" ]; then echo "没找到 APK"; exit 1; fi
+          cp "$APK" "dist-android/Bulang-${{ needs.prepare.outputs.version }}.apk"
+          ls -lh dist-android
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-apk
+          path: dist-android/*.apk
+          if-no-files-found: error
+
+  publish:
+    name: 发布到 GitHub Releases
+    needs: [prepare, desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: 列出待发布文件
+        run: ls -lh artifacts
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: 补浪 ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: artifacts/*
+          fail_on_unmatched_files: true
