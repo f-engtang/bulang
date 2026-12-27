@@ -1,11 +1,39 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const OUT = path.resolve('shots');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = path.join(ROOT, 'shots');
 await fs.mkdir(OUT, { recursive: true });
 const URL = process.env.URL || 'http://localhost:4173/';
-const executablePath = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+
+/** 跨平台查找本机 Chrome/Edge/Chromium，也可用 CHROME_PATH 显式指定 */
+function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          'C:/Program Files/Google/Chrome/Application/chrome.exe',
+          'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+          path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
+          'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+        ]
+      : process.platform === 'darwin'
+        ? [
+            '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+            '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+            '/Applications/Chromium.app/Contents/MacOS/Chromium',
+          ]
+        : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+  return candidates.find((p) => p && existsSync(p));
+}
+const executablePath = findChrome();
+if (!executablePath) {
+  console.error('未找到本机 Chrome/Edge/Chromium，请设置环境变量 CHROME_PATH 指向浏览器可执行文件');
+  process.exit(1);
+}
 
 const browser = await chromium.launch({ executablePath, headless: true });
 const errors = [];

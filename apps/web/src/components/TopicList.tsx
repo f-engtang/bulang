@@ -1,27 +1,29 @@
 import type { MouseEvent } from 'react';
 import type { Topic } from '../types';
 import { HOT_SUFFIX, formatCount } from '../lib/date';
-import { PLATFORM_MAP, openExternal } from '../lib/platforms';
+import { PLATFORM_MAP, openExternal, safeExternalUrl, searchUrl } from '../lib/platforms';
 import { Icon } from './Icons';
 import { PlatformBadge } from './Bits';
 
-function handleJump(e: MouseEvent<HTMLAnchorElement>, url: string) {
+function handleJump(e: MouseEvent<HTMLAnchorElement>, url: string, fallback: string) {
   // 交给桌面端主进程/系统浏览器打开；保留 Ctrl/中键新标签页行为
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
   e.preventDefault();
-  void openExternal(url);
+  void openExternal(safeExternalUrl(url) || fallback);
 }
 
 export function TopicRow({ topic, showPlatform = false }: { topic: Topic; showPlatform?: boolean }) {
   const p = PLATFORM_MAP[topic.platform];
+  if (!p) return null;
   const hot = formatCount(topic.hot);
+  const target = safeExternalUrl(topic.url) || searchUrl(topic.platform, topic.title);
   return (
     <a
       className="topic-row"
-      href={topic.url}
+      href={target}
       target="_blank"
       rel="noreferrer noopener"
-      onClick={(e) => handleJump(e, topic.url)}
+      onClick={(e) => handleJump(e, topic.url, target)}
     >
       <span className={`topic-row__rank ${topic.rank <= 3 ? `is-top is-top-${topic.rank}` : ''}`}>
         {String(topic.rank).padStart(2, '0')}
@@ -54,15 +56,17 @@ export function TopicPodium({ topics }: { topics: Topic[] }) {
     <div className="podium">
       {topics.map((topic) => {
         const p = PLATFORM_MAP[topic.platform];
+        if (!p) return null;
         const hot = formatCount(topic.hot);
+        const target = safeExternalUrl(topic.url) || searchUrl(topic.platform, topic.title);
         return (
           <a
             key={topic.id}
             className={`podium-card podium-card--${topic.rank}`}
-            href={topic.url}
+            href={target}
             target="_blank"
             rel="noreferrer noopener"
-            onClick={(e) => handleJump(e, topic.url)}
+            onClick={(e) => handleJump(e, topic.url, target)}
             style={{ ['--pcolor' as string]: p.color }}
           >
             <div className="podium-card__top">

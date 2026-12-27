@@ -77,6 +77,7 @@ export function MemeCard({ meme, featured, favorite, onToggleFavorite, defaultOp
       <div className="meme-card__platforms">
         {meme.platforms.map((pid) => {
           const p = PLATFORM_MAP[pid];
+          if (!p) return null;
           return (
             <button
               key={pid}

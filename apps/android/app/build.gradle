@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "com.bulang.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 10001
-        versionName "1.0.1"
+        versionCode 10002
+        versionName "1.0.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +22,8 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // 发版签名：由 CI 通过环境变量传入（见 .github/workflows/release.yml）
-    // 没传时退回 debug 签名，保证本地也能 assembleRelease 试跑
+    // 发版签名：必须由 CI 通过环境变量传入正式证书（见 .github/workflows/release.yml）
+    // 禁止回退 debug 签名：否则一旦把 debug 签名的 APK 发给用户，后续换正式签名时老用户将无法覆盖升级
     def releaseKeystore = System.getenv("BULANG_KEYSTORE_FILE")
     signingConfigs {
         release {
@@ -39,8 +39,20 @@ android {
     buildTypes {
         release {
             minifyEnabled true
-            signingConfig(releaseKeystore ? signingConfigs.release : signingConfigs.debug)
+            if (releaseKeystore) signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+// 只在真正打 release 包时拦截，不影响 assembleDebug 与 IDE 同步
+gradle.taskGraph.whenReady { graph ->
+    if (graph.hasTask(':app:assembleRelease') || graph.hasTask(':app:bundleRelease')) {
+        if (!System.getenv("BULANG_KEYSTORE_FILE")) {
+            throw new GradleException(
+                '正式发版缺少签名证书：请设置 BULANG_KEYSTORE_FILE / BULANG_KEYSTORE_PASSWORD / '
+                + 'BULANG_KEY_ALIAS / BULANG_KEY_PASSWORD（由 GitHub Secrets 注入）。本地试跑请用 assembleDebug。'
+            )
         }
     }
 }

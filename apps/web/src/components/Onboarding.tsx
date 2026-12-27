@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Snapshot } from '../types';
 import { addDays, dateInputToBaseline, isMemeAfter, toDateInputValue } from '../lib/date';
+import { countTopicSteps, getMissedTopics } from '../lib/digest';
 import { Icon } from './Icons';
 
 interface OnboardingProps {
@@ -34,7 +35,8 @@ export function Onboarding({ snapshot, onDone }: OnboardingProps) {
 
   const preview = useMemo(() => {
     const memes = snapshot.memes.filter((m) => isMemeAfter(m, baseline, now)).length;
-    const topics = new Date(snapshot.generatedAt) > baseline ? snapshot.topics.length : 0;
+    // 与一键补课口径一致：热榜每平台只取 TOP4，不承诺刷完全部热榜
+    const topics = countTopicSteps(getMissedTopics(snapshot, baseline));
     return { memes, topics };
   }, [snapshot, baseline, now]);
 
@@ -117,7 +119,7 @@ export function Onboarding({ snapshot, onDone }: OnboardingProps) {
               <i>+</i>
               <div>
                 <b>{preview.topics}</b>
-                <span>条今日热榜</span>
+                <span>条平台热榜（每平台 TOP4）</span>
               </div>
             </div>
             <p>

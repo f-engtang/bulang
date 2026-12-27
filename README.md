@@ -30,15 +30,17 @@
 ├─ apps/
 │  ├─ web/                 React 19 + Vite 8 + TypeScript，三端共用界面与逻辑
 │  │  ├─ src/config/app.ts 作者名、GitHub 仓库、数据源地址
-│  │  ├─ src/data/snapshot.json  打包进应用的数据快照
-│  │  └─ public/data/latest.json 运行时拉取 / 热更新的数据
+│  │  ├─ src/data/snapshot.json  打包进应用的数据快照（构建前由 latest.json 同步生成）
+│  │  └─ public/data/latest.json 唯一权威数据文件（运行时拉取 / 热更新 / git 追踪）
 │  ├─ desktop/             Electron 45 + electron-builder（Windows / macOS / Linux）
 │  └─ android/             Capacitor 9 安卓工程（Gradle，CI 构建 APK）
 ├─ data/memes.json         人工校对的热梗库（84 条）
 ├─ scripts/
-│  ├─ collect.mjs          抓取六平台热榜 → latest.json + snapshot.json
+│  ├─ collect.mjs          抓取六平台热榜 → latest.json（构建时同步出 snapshot.json）
+│  ├─ sync-snapshot.mjs    构建前把 latest.json 同步为 src/data/snapshot.json
 │  ├─ gen-icons.mjs        从 favicon.svg 生成三端图标与安卓启动图
 │  ├─ set-version.mjs      同步三端版本号
+│  ├─ test-desktop.mjs     Electron 桥接 / IPC / 更新检查自测
 │  └─ shot.mjs             Playwright 截图 / 流程自测
 ├─ capacitor.config.ts     Capacitor 配置（appId com.bulang.app，webDir apps/web/dist）
 └─ .github/workflows/
@@ -56,7 +58,7 @@
 npm install --prefix apps/web
 npm run dev                # http://localhost:5173
 
-# 抓一次热榜（更新 apps/web/public/data/latest.json 与 src/data/snapshot.json）
+# 抓一次热榜（更新 apps/web/public/data/latest.json，构建时自动同步出 snapshot.json）
 npm install                # 根目录依赖（图标脚本 / 采集脚本 / Capacitor CLI）
 npm run collect
 
@@ -99,7 +101,7 @@ npm run test:web           # 用本机 Chrome 跑网页版完整流程截图（�
 1. 新建仓库并推送本仓库代码（默认分支 `main`）。
 2. **开启 Actions 写入权限**：`Settings → Actions → General → Workflow permissions` 选 `Read and write permissions`（定时采集和发布 Release 需要写权限）。
 3. **开启网页版部署**：`Settings → Pages → Build and deployment → Source` 选 `GitHub Actions`。之后每次推送到 `main`，`Deploy Web` 会自动构建并部署，地址形如 `https://<用户名>.github.io/<仓库名>/`。
-4. **（可选）配置安卓正式签名**：见下一节。本地已生成好证书，把 `android-signing/CREDENTIALS.txt` 里的值填进 Secrets 即可；不配置也能出包，CI 会自动生成一份签名并缓存。
+4. **配置安卓正式签名（发版必需）**：见下一节。证书文件被 `.gitignore` 忽略、不会随仓库分发，需要你自己生成一次并填进 Secrets；未配置时安卓 Release 会直接中止，不会用 debug 或临时签名糊弄过去。
 5. **（可选）配置 Variables**：见上一节。
 
 ## 发版与一键更新
@@ -128,7 +130,7 @@ git push origin main --tags
 
 > 安卓升级安装要求新旧 APK 使用**同一份签名**且 `versionCode` 递增。所以正式发版请在仓库 Secrets 里配置固定签名（证书为 PKCS12 格式，别名 `bulang`）：
 >
-> 项目已生成好一份发版证书，放在本地 `android-signing/` 目录（已被 `.gitignore` 忽略，不会提交）：`bulang-release.p12`、base64 文本 `bulang-release.p12.b64`、凭据说明 `CREDENTIALS.txt`。把这几个值填进 Secrets 即可：
+> 证书属于私有凭据，**不会随仓库分发**：`android-signing/` 及 `*.p12` 已被 `.gitignore` 忽略。创建者本机生成的 `bulang-release.p12`、`bulang-release.p12.b64`、`CREDENTIALS.txt` 仅在那台机器上存在；克隆本仓库后请按下方命令自行生成一份并长期固定使用，再把对应值填进 Secrets：
 >
 > | Secret | 说明 |
 > | --- | --- |
@@ -145,12 +147,12 @@ git push origin main --tags
 > base64 -w 0 bulang-release.p12 > bulang-release.p12.b64   # macOS 用 base64 -i
 > ```
 >
-> **务必离线备份证书和密码**：证书丢失后新 APK 签名不同，已安装用户无法覆盖升级。没配置 Secrets 时，`release.yml` 会用 `keytool` 临时生成一份 `bulang-release.p12` 并缓存到 Actions Cache（key `bulang-android-keystore-v1`）；缓存被清理后签名会变，只建议测试阶段这么用。
+> **务必离线备份证书和密码**：证书丢失后新 APK 签名不同，已安装用户无法覆盖升级。未配置上述 Secrets 时，`release.yml` 与 `build.gradle` 会直接中止 release 构建（不回退 debug 签名、不自动生成临时证书），从机制上杜绝签名漂移。
 
 ## 数据说明
 
 - `data/memes.json`：人工整理校对的热梗库，字段 `id / title / aliases / date / precision(day|month) / heat / category / platforms / summary / what / origin / example / source`。修改后运行 `npm run collect:offline` 重新生成快照（保留已有热榜数据）。
-- `scripts/collect.mjs`：抓取六个平台公开热榜接口——微博、抖音、B 站热门、今日头条、百度贴吧、百度热搜。小红书没有稳定公开热榜接口，只作为热梗的平台标签。全部抓取失败时会沿用上一次 `latest.json` 里的热榜，不会把线上数据清空。
+- `scripts/collect.mjs`：抓取六个平台公开热榜接口——微博、抖音、B 站热门、今日头条、百度贴吧、百度热搜。小红书没有稳定公开热榜接口，只作为热梗的平台标签。离线模式（`--offline`）与全部抓取失败时都会沿用上一次 `latest.json` 里的热榜，不会把线上数据清空。
 - 客户端优先使用 `latest.json` 与本地缓存里 `generatedAt` 较新的那份，离线自动回退内置 `snapshot.json`。PC / 安卓拉取云端数据时会并发请求 jsDelivr、GitHub Pages、raw.githubusercontent 三个源，谁先成功用谁（国内网络下 raw 经常不通，多源兜底）。
 
 ## 其他

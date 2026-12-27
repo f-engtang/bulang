@@ -41,13 +41,25 @@ export function searchUrl(platform: PlatformId, keyword: string): string {
   }
 }
 
-/** 统一外跳：PC 端交给主进程用系统浏览器打开，其余用新窗口 */
+/** 只放行 http(s) 外链；远端热榜 URL 可能含 javascript:/file: 等危险协议 */
+export function safeExternalUrl(url: string): string {
+  try {
+    const u = new URL(String(url || ''));
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
+/** 统一外跳：只接受 http(s)，PC 端交给主进程用系统浏览器打开，其余用新窗口 */
 export async function openExternal(url: string): Promise<void> {
+  const safe = safeExternalUrl(url);
+  if (!safe) return;
   if (window.bulang?.openExternal) {
-    await window.bulang.openExternal(url);
+    await window.bulang.openExternal(safe);
     return;
   }
-  window.open(url, '_blank', 'noopener,noreferrer');
+  window.open(safe, '_blank', 'noopener,noreferrer');
 }
 
 export const PERIODS: { id: Period; label: string; hint: string }[] = [

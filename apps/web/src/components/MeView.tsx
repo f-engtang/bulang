@@ -230,6 +230,7 @@ export function MeView({
             <div className="fav-list">
               {favorites.map((m) => {
                 const first = PLATFORM_MAP[m.platforms[0]];
+                if (!first) return null;
                 return (
                   <div key={m.id} className="fav-item">
                     <div className="fav-item__main">

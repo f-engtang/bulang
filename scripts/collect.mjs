@@ -138,8 +138,8 @@ const collectors = {
     const j = await getJson('https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc');
     const list = j?.data || [];
     return list.slice(0, LIMIT).map((x, i) => {
-      const rawUrl = String(x.Url || '');
-      const url = rawUrl.includes('/trending/') ? rawUrl.split('?')[0] : rawUrl.split('?')[0];
+      // 头条热榜链接带跟踪参数，去掉 query 保留干净地址
+      const url = String(x.Url || '').split('?')[0];
       return makeTopic('toutiao', i + 1, {
         title: x.Title,
         hot: Number(x.HotValue),
@@ -214,31 +214,40 @@ async function main() {
   const memes = JSON.parse(await fs.readFile(path.join(ROOT, 'data/memes.json'), 'utf8'));
   memes.sort((a, b) => b.date.localeCompare(a.date) || b.heat - a.heat);
 
+  const outLatest = path.join(ROOT, 'apps/web/public/data/latest.json');
   let topics = [];
   let meta = {};
+  let generatedAt = new Date().toISOString();
+
   if (OFFLINE) {
-    console.log('离线模式：跳过热榜抓取，仅打包热梗库');
+    // 离线模式只重排热梗库，热榜与元信息继承上一次的 latest.json，绝不把热榜清空
+    console.log('离线模式：跳过热榜抓取，沿用已有热榜，仅重排热梗库');
+    try {
+      const prev = JSON.parse(await fs.readFile(outLatest, 'utf8'));
+      topics = prev.topics || [];
+      meta = { ...(prev.meta?.sources || {}), offline: true };
+      generatedAt = prev.generatedAt || generatedAt;
+      console.log(`  继承 ${topics.length} 条热榜（${prev.generatedAt || '未知时间'}）`);
+    } catch {
+      console.warn('  没有找到历史 latest.json，热榜暂为空（联网运行 npm run collect 可补齐）');
+    }
   } else {
     console.log('开始抓取实时热榜…');
     const live = await collectLive();
     topics = live.topics;
     meta = live.meta;
-  }
 
-  let generatedAt = new Date().toISOString();
-  const outLatest = path.join(ROOT, 'apps/web/public/data/latest.json');
-  const outSnapshot = path.join(ROOT, 'apps/web/src/data/snapshot.json');
-
-  // 若线上抓取全部失败，保留上一次的 topics，避免把空热榜写进应用
-  if (!OFFLINE && topics.length === 0) {
-    try {
-      const prev = JSON.parse(await fs.readFile(outLatest, 'utf8'));
-      topics = prev.topics || [];
-      generatedAt = prev.generatedAt || generatedAt;
-      meta = { ...(prev.meta || {}), fallback: true };
-      console.warn('所有平台抓取失败，沿用上一次快照的热榜数据');
-    } catch {
-      console.warn('所有平台抓取失败，且没有历史快照');
+    // 若线上抓取全部失败，保留上一次的 topics，避免把空热榜写进应用
+    if (topics.length === 0) {
+      try {
+        const prev = JSON.parse(await fs.readFile(outLatest, 'utf8'));
+        topics = prev.topics || [];
+        generatedAt = prev.generatedAt || generatedAt;
+        meta = { ...(prev.meta?.sources || {}), fallback: true };
+        console.warn('所有平台抓取失败，沿用上一次快照的热榜数据');
+      } catch {
+        console.warn('所有平台抓取失败，且没有历史快照');
+      }
     }
   }
 
@@ -256,11 +265,11 @@ async function main() {
     },
   };
 
+  // 只写一份权威数据文件 latest.json；打包进应用的 src/data/snapshot.json 由构建前脚本同步生成，
+  // 避免定时提交把两份 160KB 内容重复写进 git 历史（约占双倍体积）。
   const json = JSON.stringify(payload, null, 2) + '\n';
   await fs.mkdir(path.dirname(outLatest), { recursive: true });
-  await fs.mkdir(path.dirname(outSnapshot), { recursive: true });
   await fs.writeFile(outLatest, json, 'utf8');
-  await fs.writeFile(outSnapshot, json, 'utf8');
   console.log(`完成：${memes.length} 条热梗，${topics.length} 条实时热榜，版本 ${payload.edition}`);
 }
 

@@ -91,7 +91,7 @@ export function toDateInputValue(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-/** 把 yyyy-mm-dd 解析为本地当天 23:59:59（“从那天开始断网”包含当天） */
+/** 把 yyyy-mm-dd 解析为本地当天 23:59:59（当天视为已上网，从次日 0 点起的内容才算错过；与「上次断网日期」文案一致） */
 export function dateInputToBaseline(value: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!m) return null;

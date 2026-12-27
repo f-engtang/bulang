@@ -75,6 +75,9 @@ export function loadCachedSnapshot(): Snapshot | null {
 
 export function saveCachedSnapshot(s: Snapshot): void {
   try {
+    const cached = loadCachedSnapshot();
+    // 只有确实更新时才覆盖缓存，避免 CDN 缓存延迟导致旧快照把新缓存写回
+    if (cached && new Date(cached.generatedAt) >= new Date(s.generatedAt)) return;
     localStorage.setItem(DATA_KEY, JSON.stringify(s));
   } catch {
     // ignore

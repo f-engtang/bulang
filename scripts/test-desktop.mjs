@@ -18,6 +18,11 @@ const DESKTOP = path.join(ROOT, 'apps/desktop');
 const SHOTS = path.join(ROOT, 'shots');
 const VERSION = JSON.parse(await fs.readFile(path.join(ROOT, 'apps/web/package.json'), 'utf8')).version;
 const VERSION_RE = new RegExp(`v${VERSION.replace(/\./g, '\\.')}`);
+// 从根 package.json 的 repository 动态读取仓库，fork 仓库也能直接跑自测
+const ROOT_PKG = JSON.parse(await fs.readFile(path.join(ROOT, 'package.json'), 'utf8'));
+const repoMatch = String(ROOT_PKG.repository?.url || '').match(/github\.com[:/]([^/]+)\/([^/.]+)/);
+const OWNER = repoMatch?.[1] || 'f-engtang';
+const REPO = repoMatch?.[2] || 'bulang';
 await fs.mkdir(SHOTS, { recursive: true });
 
 const defaultExe =
@@ -77,7 +82,7 @@ const bridge = await page.evaluate(() => ({
   hasOpen: typeof window.bulang?.openExternal === 'function',
 }));
 check('preload 桥接可用', bridge.isDesktop === true && bridge.hasCheck && bridge.hasDownload && bridge.hasInstall && bridge.hasOpen, JSON.stringify(bridge));
-check('平台识别为 win32', bridge.platform === 'win32', bridge.platform);
+check('平台识别正确', bridge.platform === process.platform, `${bridge.platform} (期望 ${process.platform})`);
 
 // 2. 首次引导
 const onboarding = await page.locator('.onboarding').count();
@@ -104,21 +109,29 @@ check('顶栏显示 PC 客户端标识', topClient === 'PC 客户端', topClient
 const sideText = (await page.locator('.sidebar').innerText()).replace(/\s+/g, ' ');
 check('侧栏显示版本号与作者', VERSION_RE.test(sideText) && /FENGTANG/.test(sideText), sideText.slice(-40));
 
-// 4. IPC 校验
-const ipc = await page.evaluate(async () => {
-  const out = {};
-  out.badUrl = await window.bulang.openExternal('file:///C:/Windows/System32/cmd.exe');
-  out.badDownload = await window.bulang.downloadUpdate('ftp://example.com/x.exe', 'x.exe');
-  out.badExt = await window.bulang.downloadUpdate('https://example.com/x.txt', 'x.txt');
-  out.badInstall = await window.bulang.installUpdate('C:/Windows/System32/cmd.exe');
-  out.placeholder = await window.bulang.checkUpdate('your-github-name', 'bulang');
-  out.badOwner = await window.bulang.checkUpdate('../etc', 'x');
-  out.missing = await window.bulang.checkUpdate('bulang-no-such-owner-xyz', 'no-such-repo-xyz');
-  out.real = await window.bulang.checkUpdate('electron', 'electron');
-  return out;
-});
+// 4. IPC 校验（跨平台：不写死 Windows 系统路径）
+const sensitivePath =
+  process.platform === 'win32'
+    ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe')
+    : '/bin/sh';
+const ipc = await page.evaluate(
+  async ({ sensitivePath }) => {
+    const out = {};
+    out.badUrl = await window.bulang.openExternal(`file://${sensitivePath}`);
+    out.badDownload = await window.bulang.downloadUpdate('ftp://example.com/x.exe', 'x.exe');
+    out.badHost = await window.bulang.downloadUpdate('https://example.com/x.exe', 'x.exe');
+    out.badExt = await window.bulang.downloadUpdate('https://github.com/foo/bar/releases/download/v1/x.txt', 'x.txt');
+    out.badInstall = await window.bulang.installUpdate(sensitivePath);
+    out.placeholder = await window.bulang.checkUpdate('your-github-name', 'bulang');
+    out.badOwner = await window.bulang.checkUpdate('../etc', 'x');
+    out.missing = await window.bulang.checkUpdate('bulang-no-such-owner-xyz', 'no-such-repo-xyz');
+    out.real = await window.bulang.checkUpdate('electron', 'electron');
+    return out;
+  },
+  { sensitivePath },
+);
 check('拒绝非 http(s) 外链', ipc.badUrl.ok === false);
-check('拒绝非 http 下载链接', ipc.badDownload.ok === false);
+check('拒绝非 GitHub 官方域名下载', ipc.badDownload.ok === false && ipc.badHost.ok === false);
 check('拒绝非安装包后缀', ipc.badExt.ok === false && /格式/.test(ipc.badExt.error || ''), ipc.badExt.error);
 check('拒绝临时目录外的安装路径', ipc.badInstall.ok === false && /不合法/.test(ipc.badInstall.error || ''), ipc.badInstall.error);
 check('占位仓库返回未配置', ipc.placeholder.ok === false && ipc.placeholder.configured === false, ipc.placeholder.error?.slice(0, 40));
@@ -137,7 +150,7 @@ const meText = (await page.locator('.view--me').innerText()).replace(/\s+/g, ' '
 check(`「我的」显示版本号 v${VERSION}`, VERSION_RE.test(meText));
 check(
   '「我的」显示作者与 GitHub 地址',
-  /作者/.test(meText) && /github\.com\/f-engtang\/bulang/.test(meText),
+  /作者/.test(meText) && meText.includes(`github.com/${OWNER}/${REPO}`),
   meText.match(/github\.com\/\S+/)?.[0] || '',
 );
 check('「我的」显示客户端类型', /PC 客户端/.test(meText));

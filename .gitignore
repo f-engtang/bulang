@@ -2,6 +2,9 @@
 node_modules/
 .pnpm-store/
 
+# 构建前由 latest.json 同步生成，不单独提交
+apps/web/src/data/snapshot.json
+
 # 构建产物
 apps/web/dist/
 apps/web/dev-dist/

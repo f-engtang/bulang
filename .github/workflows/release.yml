@@ -142,13 +142,8 @@ jobs:
       - name: 同步 Capacitor 工程
         run: npx cap sync android
 
-      # 优先用仓库 Secrets 里的正式签名（升级安装必须始终用同一份签名）；
-      # 没配 Secrets 时自动生成一份并缓存到 Actions Cache，方便先跑通流程。
-      - uses: actions/cache@v6
-        with:
-          path: android-signing/bulang-release.p12
-          key: bulang-android-keystore-v1
-
+      # 正式发版必须使用仓库 Secrets 里固定的签名证书：一旦签名变化，老用户将无法覆盖升级。
+      # 缺失时直接失败，不自动生成、不回退 debug 签名（见 README「安卓签名」）。
       - name: 准备签名
         id: keystore
         shell: bash
@@ -159,36 +154,17 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -e
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "使用 Secrets 里的签名证书"
-            mkdir -p android-signing
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d > android-signing/bulang-release.p12
-            PASS="$KEYSTORE_PASSWORD"
-            ALIAS="${KEY_ALIAS:-bulang}"
-            KEYPASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
-          else
-            echo "::warning::未配置 ANDROID_KEYSTORE_BASE64，使用自动生成的签名证书（已缓存）。正式发版建议在仓库 Secrets 里配置固定签名。"
-            mkdir -p android-signing
-            if [ ! -f android-signing/bulang-release.p12 ]; then
-              PASS="bulang-release"
-              ALIAS="bulang"
-              KEYPASS="bulang-release"
-              keytool -genkeypair -v \
-                -keystore android-signing/bulang-release.p12 \
-                -storepass "$PASS" -keypass "$KEYPASS" \
-                -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Bulang, OU=Bulang, O=Bulang, L=Unknown, ST=Unknown, C=CN"
-            else
-              echo "复用缓存的签名证书"
-              PASS="bulang-release"
-              ALIAS="bulang"
-              KEYPASS="bulang-release"
-            fi
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::缺少安卓正式签名 Secrets（ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS）。为防止签名漂移导致老用户无法升级，已中止发布；请按 README「安卓签名」配置固定证书。"
+            exit 1
           fi
+          mkdir -p android-signing
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android-signing/bulang-release.p12
+          echo "使用 Secrets 里的固定签名证书"
           echo "storeFile=$GITHUB_WORKSPACE/android-signing/bulang-release.p12" >> "$GITHUB_OUTPUT"
-          echo "storePassword=$PASS" >> "$GITHUB_OUTPUT"
-          echo "keyAlias=$ALIAS" >> "$GITHUB_OUTPUT"
-          echo "keyPassword=$KEYPASS" >> "$GITHUB_OUTPUT"
+          echo "storePassword=$KEYSTORE_PASSWORD" >> "$GITHUB_OUTPUT"
+          echo "keyAlias=$KEY_ALIAS" >> "$GITHUB_OUTPUT"
+          echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" >> "$GITHUB_OUTPUT"
 
       - name: 构建 APK
         working-directory: apps/android

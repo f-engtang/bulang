@@ -16,16 +16,24 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
+/** 只取主版本号数字段（1.2.3-beta.2 → [1,2,3]），预发布/构建后缀不参与主版本比较 */
 export function normalizeVersion(v: string): number[] {
-  return String(v || '')
+  const core = String(v || '')
     .trim()
     .replace(/^v/i, '')
-    .split(/[.\-+]/)
+    .split(/[+\-]/)[0];
+  return core
+    .split('.')
     .map((x) => parseInt(x, 10))
     .map((x) => (Number.isFinite(x) ? x : 0));
 }
 
-/** 简易 semver 比较：a>b 返回 1，a<b 返回 -1，相等返回 0 */
+/** 是否为预发布 / 带构建后缀的版本 */
+function isPrerelease(v: string): boolean {
+  return /[+\-]/.test(String(v || '').trim().replace(/^v/i, ''));
+}
+
+/** 简易 semver 比较：a>b 返回 1，a<b 返回 -1，相等返回 0；核心版本相同时正式版高于预发布版 */
 export function compareVersions(a: string, b: string): number {
   const pa = normalizeVersion(a);
   const pb = normalizeVersion(b);
@@ -36,6 +44,10 @@ export function compareVersions(a: string, b: string): number {
     if (x > y) return 1;
     if (x < y) return -1;
   }
+  const preA = isPrerelease(a);
+  const preB = isPrerelease(b);
+  if (preA && !preB) return -1;
+  if (!preA && preB) return 1;
   return 0;
 }
 

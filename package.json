@@ -1,7 +1,7 @@
 {
   "name": "bulang",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "补浪 · 住校断网，回家一键补课。收集周/月/季/年网络热梗与各平台热榜，支持 PC / 网页 / 安卓三端。",
   "author": "FENGTANG",
   "license": "MIT",

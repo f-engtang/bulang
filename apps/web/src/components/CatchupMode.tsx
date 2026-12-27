@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Meme, Topic } from '../types';
-import { LIVE_PLATFORMS, PLATFORM_MAP, openExternal, searchUrl } from '../lib/platforms';
+import { LIVE_PLATFORMS, PLATFORM_MAP, openExternal, safeExternalUrl, searchUrl } from '../lib/platforms';
 import { TOPICS_PER_PLATFORM } from '../lib/digest';
 import { formatMemeDate } from '../lib/date';
 import { jumpKeyword } from './Bits';
@@ -232,7 +232,9 @@ export function CatchupMode({ memes, topics, onClose, onComplete }: CatchupModeP
                   <button
                     type="button"
                     className="btn btn--primary"
-                    onClick={() => void openExternal(step.topic.url)}
+                    onClick={() =>
+                      void openExternal(safeExternalUrl(step.topic.url) || searchUrl(step.topic.platform, step.topic.title))
+                    }
                   >
                     去{PLATFORM_MAP[step.topic.platform].short}看原帖
                     <Icon name="arrowUpRight" size={16} />

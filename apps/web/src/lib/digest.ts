@@ -14,11 +14,16 @@ export function getMissedTopics(snapshot: Snapshot, baseline: Date): Topic[] {
   return new Date(snapshot.generatedAt) > baseline ? snapshot.topics : [];
 }
 
-/** 一键补课会过多少条：全部错过的热梗 + 每个平台热榜前 4 条 */
-export function countCatchupSteps(memes: Meme[], topics: Topic[]): number {
-  let n = memes.length;
+/** 一键补课时实际会刷的热榜条数：每个平台只取前 TOPICS_PER_PLATFORM 条 */
+export function countTopicSteps(topics: Topic[]): number {
+  let n = 0;
   for (const p of LIVE_PLATFORMS) {
     n += Math.min(TOPICS_PER_PLATFORM, topics.filter((t) => t.platform === p.id).length);
   }
   return n;
+}
+
+/** 一键补课会过多少条：全部错过的热梗 + 每个平台热榜前 4 条 */
+export function countCatchupSteps(memes: Meme[], topics: Topic[]): number {
+  return memes.length + countTopicSteps(topics);
 }

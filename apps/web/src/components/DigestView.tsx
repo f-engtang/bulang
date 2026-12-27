@@ -9,7 +9,7 @@ import {
   isMemeAfter,
   parseMemeDate,
 } from '../lib/date';
-import { countCatchupSteps } from '../lib/digest';
+import { countCatchupSteps, countTopicSteps } from '../lib/digest';
 import { EmptyState, Marquee } from './Bits';
 import { MemeCard } from './MemeCard';
 import { TopicRow } from './TopicList';
@@ -110,7 +110,7 @@ export function DigestView({
           <p className="hero__desc">
             {total > 0 ? (
               <>
-                别慌，{missedTopics.length > 0 ? `还有 ${missedTopics.length} 条平台热榜等着你。` : '今天的热榜很安静。'}
+                别慌，{missedTopics.length > 0 ? `还有 ${countTopicSteps(missedTopics)} 条热榜（每平台 TOP4）等着你。` : '今天的热榜很安静。'}
                 按下面的顺序补，十分钟重新接上 5G 网。
               </>
             ) : (
@@ -152,7 +152,7 @@ export function DigestView({
               <i>个</i>
             </div>
             <div className="stat-tile stat-tile--coral">
-              <span>平台热榜</span>
+              <span>热榜快照</span>
               <b>{missedTopics.length}</b>
               <i>条</i>
             </div>

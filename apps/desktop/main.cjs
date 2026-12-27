@@ -16,6 +16,24 @@ function isHttpUrl(value) {
   }
 }
 
+// 安装包只允许从 GitHub 官方域名下载（含 Release 资源的 CDN 重定向目标）
+const ALLOWED_ASSET_HOSTS = new Set([
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+  'raw.githubusercontent.com',
+]);
+
+function isAllowedAssetUrl(value) {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' && ALLOWED_ASSET_HOSTS.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 function requestJson(url, redirects = 0) {
   return new Promise((resolve, reject) => {
     const req = https.get(
@@ -57,7 +75,12 @@ function downloadFile(url, dest, onProgress, redirects = 0) {
         const status = res.statusCode || 0;
         if (status >= 300 && status < 400 && res.headers.location && redirects < 5) {
           res.resume();
-          resolve(downloadFile(new URL(res.headers.location, url).toString(), dest, onProgress, redirects + 1));
+          const next = new URL(res.headers.location, url).toString();
+          if (!isAllowedAssetUrl(next)) {
+            reject(new Error('下载重定向到非 GitHub 官方域名，已中止'));
+            return;
+          }
+          resolve(downloadFile(next, dest, onProgress, redirects + 1));
           return;
         }
         if (status !== 200) {
@@ -108,7 +131,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
     },
   });
@@ -196,7 +219,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('update:download', async (event, url, fileName) => {
-    if (!isHttpUrl(url)) return { ok: false, error: '不支持的下载链接' };
+    if (!isAllowedAssetUrl(url)) return { ok: false, error: '只允许从 GitHub 官方域名下载安装包' };
     const safeName = path.basename(String(fileName || 'Bulang-Setup.exe')).replace(/[^\w.-]/g, '_');
     if (!/\.(exe|msi|dmg|zip|AppImage|deb)$/i.test(safeName)) {
       return { ok: false, error: '不支持的安装包格式' };
