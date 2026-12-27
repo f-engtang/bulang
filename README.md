@@ -6,6 +6,10 @@
 
 支持 **PC 客户端 / 网页版 / 安卓客户端** 三端，内置版本号、作者、GitHub 地址和一键更新。
 
+- 网页版在线体验：https://f-engtang.github.io/bulang/
+- 仓库与 Releases：https://github.com/f-engtang/bulang
+- 作者：FENGTANG
+
 ---
 
 ## 功能
