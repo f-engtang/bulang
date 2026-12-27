@@ -5,6 +5,11 @@
   "description": "补浪 PC 客户端：住校断网，回家一键补课。",
   "author": "FENGTANG",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/f-engtang/bulang.git"
+  },
+  "homepage": "https://github.com/f-engtang/bulang",
   "main": "main.cjs",
   "scripts": {
     "postinstall": "install-electron",

@@ -5,6 +5,11 @@
   "description": "补浪 · 住校断网，回家一键补课。收集周/月/季/年网络热梗与各平台热榜，支持 PC / 网页 / 安卓三端。",
   "author": "FENGTANG",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/f-engtang/bulang.git"
+  },
+  "homepage": "https://github.com/f-engtang/bulang",
   "scripts": {
     "dev": "npm --prefix apps/web run dev",
     "build:web": "npm --prefix apps/web run build",
