@@ -16,6 +16,8 @@ import { _electron as electron } from 'playwright-core';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DESKTOP = path.join(ROOT, 'apps/desktop');
 const SHOTS = path.join(ROOT, 'shots');
+const VERSION = JSON.parse(await fs.readFile(path.join(ROOT, 'apps/web/package.json'), 'utf8')).version;
+const VERSION_RE = new RegExp(`v${VERSION.replace(/\./g, '\\.')}`);
 await fs.mkdir(SHOTS, { recursive: true });
 
 const defaultExe =
@@ -100,7 +102,7 @@ await page.screenshot({ path: path.join(SHOTS, 'desktop-02-digest.png') });
 const topClient = (await page.locator('.topbar__client').innerText()).trim();
 check('顶栏显示 PC 客户端标识', topClient === 'PC 客户端', topClient);
 const sideText = (await page.locator('.sidebar').innerText()).replace(/\s+/g, ' ');
-check('侧栏显示版本号与作者', /v1\.0\.0/.test(sideText) && /FENGTANG/.test(sideText), sideText.slice(-40));
+check('侧栏显示版本号与作者', VERSION_RE.test(sideText) && /FENGTANG/.test(sideText), sideText.slice(-40));
 
 // 4. IPC 校验
 const ipc = await page.evaluate(async () => {
@@ -132,7 +134,7 @@ check(
 await page.locator('.nav-item').filter({ hasText: '我的' }).first().evaluate((el) => el.click());
 await page.waitForSelector('.view--me', { timeout: 10000 });
 const meText = (await page.locator('.view--me').innerText()).replace(/\s+/g, ' ');
-check('「我的」显示版本号 v1.0.0', /v1\.0\.0/.test(meText));
+check(`「我的」显示版本号 v${VERSION}`, VERSION_RE.test(meText));
 check(
   '「我的」显示作者与 GitHub 地址',
   /作者/.test(meText) && /github\.com\/f-engtang\/bulang/.test(meText),
@@ -147,7 +149,7 @@ await checkBtn.click();
 await page.waitForSelector('.update-ok, .update-error, .update-found', { timeout: 15000 });
 if (await page.locator('.update-ok').count()) {
   const okText = (await page.locator('.update-ok').innerText()).replace(/\s+/g, ' ');
-  check('检查更新显示已是最新版本', /已是最新版本 v1\.0\.0/.test(okText), okText.slice(0, 60));
+  check('检查更新显示已是最新版本', new RegExp(`已是最新版本 v${VERSION.replace(/\./g, '\\.')}`).test(okText), okText.slice(0, 60));
   await page.screenshot({ path: path.join(SHOTS, 'desktop-04-update-latest.png') });
 } else if (await page.locator('.update-error').count()) {
   const errText = (await page.locator('.update-error').innerText()).replace(/\s+/g, ' ');

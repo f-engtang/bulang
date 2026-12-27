@@ -53,7 +53,15 @@ async function newPage(viewport) {
   await page.screenshot({ path: path.join(OUT, '04-catchup-finish.png') });
 
   await page.getByRole('button', { name: /收下报告/ }).click();
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(1400);
+  // 补完课会弹出「给作者点个 Star」弹窗
+  const starVisible = await page.locator('.star-card').count();
+  console.log('STAR DIALOG:', starVisible ? 'shown' : 'not shown');
+  if (starVisible) {
+    await page.screenshot({ path: path.join(OUT, '05-star-dialog.png') });
+    await page.getByRole('button', { name: '下次一定' }).click();
+    await page.waitForTimeout(400);
+  }
   await page.screenshot({ path: path.join(OUT, '05-digest-empty.png'), fullPage: false });
 
   // 重置本机记录 -> 重新走引导，选一个月前，看补课首页内容
@@ -119,6 +127,22 @@ async function newPage(viewport) {
   await page.goto(URL, { waitUntil: 'networkidle' });
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(OUT, '15-mobile-onboarding.png') });
+
+  // 移动端：开始补课 → 键盘快速刷完 → 收下报告 → 看 Star 弹窗在窄屏下的排版
+  await page.getByRole('button', { name: /开始补课/ }).click();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: path.join(OUT, '15-mobile-catchup.png') });
+  for (let i = 0; i < 45; i++) {
+    if (await page.locator('.catchup__finish').count()) break;
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(35);
+  }
+  const finishBtn = page.getByRole('button', { name: /收下报告/ });
+  if (await finishBtn.count()) await finishBtn.click();
+  await page.waitForTimeout(1500);
+  if (await page.locator('.star-card').count()) {
+    await page.screenshot({ path: path.join(OUT, '16-mobile-star.png') });
+  }
   await ctx.close();
 }
 

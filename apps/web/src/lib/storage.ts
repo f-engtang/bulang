@@ -10,6 +10,10 @@ export interface AppState {
   favorites: string[];
   catchupCount: number;
   lastCompletedAt: string | null;
+  /** 上次弹出「给作者点 Star」的时间（null 表示没弹过；关掉后隔 14 天再提醒） */
+  starPromptAt: string | null;
+  /** 用户已点过 Star / 不再提示 */
+  starred: boolean;
 }
 
 const DEFAULT_STATE: AppState = {
@@ -18,6 +22,8 @@ const DEFAULT_STATE: AppState = {
   favorites: [],
   catchupCount: 0,
   lastCompletedAt: null,
+  starPromptAt: null,
+  starred: false,
 };
 
 export function loadState(): AppState {

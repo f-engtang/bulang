@@ -30,6 +30,7 @@ export type IconName =
   | 'external'
   | 'edit'
   | 'info'
+  | 'star'
   | 'trash';
 
 const PATHS: Record<IconName, ReactNode> = {
@@ -143,6 +144,9 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M12 7.5h.01" />
     </>
   ),
+  star: (
+    <path d="M12 2.8l2.75 5.9 6.45.82-4.73 4.5 1.2 6.4L12 17.3l-5.67 3.12 1.2-6.4L2.8 9.52l6.45-.82L12 2.8Z" />
+  ),
   trash: (
     <>
       <path d="M4 7h16" />
@@ -153,7 +157,7 @@ const PATHS: Record<IconName, ReactNode> = {
 };
 
 export function Icon({ name, size = 20, className, strokeWidth = 2 }: IconProps) {
-  const filled = name === 'github' || name === 'play' || name === 'spark';
+  const filled = name === 'github' || name === 'play' || name === 'spark' || name === 'star';
   return (
     <svg
       className={className}

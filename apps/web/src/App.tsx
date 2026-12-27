@@ -25,6 +25,9 @@ import { HotView } from './components/HotView';
 import { MeView } from './components/MeView';
 import { CatchupMode } from './components/CatchupMode';
 import { BaselineDialog } from './components/BaselineDialog';
+import { StarDialog } from './components/StarDialog';
+
+const STAR_PROMPT_INTERVAL_MS = 14 * 24 * 60 * 60 * 1000;
 
 const DEFAULT_STATE: AppState = {
   baselineAt: null,
@@ -32,6 +35,8 @@ const DEFAULT_STATE: AppState = {
   favorites: [],
   catchupCount: 0,
   lastCompletedAt: null,
+  starPromptAt: null,
+  starred: false,
 };
 
 const TAB_META: Record<Tab, { title: string; sub: string }> = {
@@ -55,6 +60,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('digest');
   const [catchupOpen, setCatchupOpen] = useState(false);
   const [baselineDialogOpen, setBaselineDialogOpen] = useState(false);
+  const [starPending, setStarPending] = useState(false);
+  const [starOpen, setStarOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<{ id: number; text: string; tone: 'ok' | 'warn' } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -144,17 +151,47 @@ export default function App() {
 
   const handleCatchupComplete = () => {
     const doneAt = new Date();
+    // 补完课顺手求个 Star：没点过、且距离上次弹出超过 14 天才问
+    const promptStar =
+      !state.starred &&
+      isRepoConfigured() &&
+      (!state.starPromptAt || doneAt.getTime() - new Date(state.starPromptAt).getTime() > STAR_PROMPT_INTERVAL_MS);
     setState((s) => ({
       ...s,
       baselineAt: doneAt.toISOString(),
       onboardingDone: true,
       catchupCount: s.catchupCount + 1,
       lastCompletedAt: doneAt.toISOString(),
+      ...(promptStar ? { starPromptAt: doneAt.toISOString() } : {}),
     }));
     setCatchupOpen(false);
     setTab('digest');
     showToast(`补课完成！断网起点已更新为 ${formatDateCN(doneAt)}`);
+    if (promptStar) setStarPending(true);
   };
+
+  // 等补课报告收起、Toast 出现后再弹 Star 弹窗，避免两个浮层挤在一起
+  useEffect(() => {
+    if (!starPending) return;
+    const timer = window.setTimeout(() => {
+      setStarPending(false);
+      setStarOpen(true);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [starPending]);
+
+  const closeStarDialog = useCallback(
+    (starred: boolean) => {
+      setStarOpen(false);
+      if (starred) {
+        setState((s) => ({ ...s, starred: true }));
+        showToast('感谢支持！欢迎常来 GitHub 逛逛');
+      }
+    },
+    [showToast],
+  );
+  const handleStarred = useCallback(() => closeStarDialog(true), [closeStarDialog]);
+  const handleStarLater = useCallback(() => closeStarDialog(false), [closeStarDialog]);
 
   const handleChangeBaseline = (d: Date) => {
     setState((s) => ({ ...s, baselineAt: d.toISOString(), onboardingDone: true }));
@@ -358,6 +395,8 @@ export default function App() {
           onSave={handleChangeBaseline}
         />
       )}
+
+      {starOpen && <StarDialog onStarred={handleStarred} onLater={handleStarLater} />}
 
       {toast && (
         <div key={toast.id} className={`toast ${toast.tone === 'warn' ? 'toast--warn' : ''}`} role="status">
