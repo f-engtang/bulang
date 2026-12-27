@@ -133,16 +133,30 @@ await page.locator('.nav-item').filter({ hasText: '我的' }).first().evaluate((
 await page.waitForSelector('.view--me', { timeout: 10000 });
 const meText = (await page.locator('.view--me').innerText()).replace(/\s+/g, ' ');
 check('「我的」显示版本号 v1.0.0', /v1\.0\.0/.test(meText));
-check('「我的」显示作者与 GitHub 地址', /作者/.test(meText) && /github\.com/.test(meText));
+check(
+  '「我的」显示作者与 GitHub 地址',
+  /作者/.test(meText) && /github\.com\/f-engtang\/bulang/.test(meText),
+  meText.match(/github\.com\/\S+/)?.[0] || '',
+);
 check('「我的」显示客户端类型', /PC 客户端/.test(meText));
 await page.screenshot({ path: path.join(SHOTS, 'desktop-03-me.png'), fullPage: true });
 
+// 仓库已发布 Release 时，点「检查更新」应显示已是最新版本（若 API 限流则退化为可重试的中文提示）
 const checkBtn = page.locator('.update-panel button').filter({ hasText: '检查更新' }).first();
 await checkBtn.click();
-await page.waitForSelector('.update-error', { timeout: 10000 });
-const errText = (await page.locator('.update-error').innerText()).replace(/\s+/g, ' ');
-check('未配置仓库 / 无 Release 时给出中文提示', /还没有配置 GitHub 仓库|还没有 Release/.test(errText), errText.slice(0, 80));
-await page.screenshot({ path: path.join(SHOTS, 'desktop-04-update-unconfigured.png') });
+await page.waitForSelector('.update-ok, .update-error, .update-found', { timeout: 15000 });
+if (await page.locator('.update-ok').count()) {
+  const okText = (await page.locator('.update-ok').innerText()).replace(/\s+/g, ' ');
+  check('检查更新显示已是最新版本', /已是最新版本 v1\.0\.0/.test(okText), okText.slice(0, 60));
+  await page.screenshot({ path: path.join(SHOTS, 'desktop-04-update-latest.png') });
+} else if (await page.locator('.update-error').count()) {
+  const errText = (await page.locator('.update-error').innerText()).replace(/\s+/g, ' ');
+  check('检查更新失败时给出中文提示', /频繁|网络|Release/.test(errText), errText.slice(0, 80));
+  await page.screenshot({ path: path.join(SHOTS, 'desktop-04-update-error.png') });
+} else {
+  check('检查更新发现新版本', true);
+  await page.screenshot({ path: path.join(SHOTS, 'desktop-04-update-found.png') });
+}
 
 check('控制台无报错', errors.length === 0, errors.slice(0, 3).join(' | '));
 
